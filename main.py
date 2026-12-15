@@ -62,9 +62,42 @@ def main() -> None:
     destination = output_dir()
     destination.mkdir(parents=True, exist_ok=True)
     target = destination / "entry.txt"
+    # 写出前再过一遍通用校验（非空/长度/控制字符），并固定输出文件权限
+    line = validate_entry_text(line)
     target.write_text(line + "\n", encoding="utf-8")
+    try:
+        target.chmod(0o644)
+    except OSError:
+        pass  # 某些挂载文件系统不支持 chmod，不因此让条目失败
     os.chmod(target, 0o644)
     print(line)
+
+
+def validate_entry_text(text):
+    """校验条目文案：非空、长度合理、无控制字符，避免输出损坏内容。"""
+    if not isinstance(text, str):
+        raise TypeError("entry text must be a string")
+    cleaned = text.strip()
+    if not cleaned:
+        raise ValueError("entry text must not be empty")
+    if len(cleaned) > 2000:
+        raise ValueError("entry text is unexpectedly long")
+    bad = [ch for ch in cleaned if ord(ch) < 32 and ch not in "\n\t"]
+    if bad:
+        raise ValueError("entry text contains control characters")
+    # 连续空行压缩为最多一行，保证终端输出整洁
+    lines = [line.rstrip() for line in cleaned.splitlines()]
+    compact = []
+    blank_run = 0
+    for line in lines:
+        if line.strip():
+            blank_run = 0
+            compact.append(line)
+        else:
+            blank_run += 1
+            if blank_run <= 1:
+                compact.append(line)
+    return "\n".join(compact).strip()
 
 
 if __name__ == "__main__":
